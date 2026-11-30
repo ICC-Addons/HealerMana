@@ -1,4 +1,8 @@
--- HealerMana: shows your group's healers' mana % across the top of the screen.
+-- HealerMana: shows your group's healers' mana across the top of the screen.
+-- Two styles:
+--   "tiles" (default) - each healer's class icon with a fill that drains as their
+--                       mana drops, and the % on top.
+--   "text"            - name and mana % as text.
 -- Anyone under the low threshold (default 25%) is drawn bigger, red, and pulsing.
 --
 -- Forever uses "secret values": other players' mana comes back as a value addon
@@ -6,9 +10,11 @@
 -- number. Instead:
 --   * the % text comes from UnitPowerPercent(..., CurveConstants.ScaleTo100) and
 --     goes straight into SetText (allowed for secrets);
+--   * the tile fill is a StatusBar; SetValue takes the same secret %;
 --   * "is it low?" is a curve that maps mana 0..1 to alpha 1 or 0. The game
 --     evaluates it and SetAlpha accepts the secret result. Each healer has a
---     normal-size line and a big red line, and the curves show exactly one.
+--     normal version and a big red version (line or tile), and the curves show
+--     exactly one.
 -- Same technique Platynator uses for its health/energy text.
 --
 -- Who counts as a healer:
@@ -21,6 +27,8 @@ local ADDON = "HealerMana"
 local PREFIX = "|cff33ff99HealerMana:|r "
 
 local defaults = {
+    style     = "tiles", -- tiles | text
+    tileSize  = 40,      -- tile size in pixels (the low-mana tile is 30% bigger)
     threshold = 25,
     size      = 14,     -- normal font size
     lowSize   = 26,     -- font size when below threshold
@@ -35,7 +43,10 @@ local defaults = {
 local HEALER_CLASSES = { PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
 local MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
 local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
-local SPACING = 18
+local SPACING = 18      -- between healers in text style
+local TILE_SPACING = 8  -- between healers in tile style
+local LOW_TILE_SCALE = 1.3
+local WHITE = "Interface\\Buttons\\WHITE8x8"
 local MAX_SLOTS = 40
 
 local db
@@ -127,6 +138,34 @@ local function MakeLine(parent, size, r, g, b)
     return line
 end
 
+-- A tile: class icon, a StatusBar fill over it that drains with mana, the %
+-- in the middle and the name underneath.
+local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
+
+local function MakeTile(parent, low)
+    local t = CreateFrame("Frame", nil, parent, BACKDROP)
+    if t.SetBackdrop then
+        t:SetBackdrop({ edgeFile = WHITE, edgeSize = low and 3 or 2 })
+    end
+    t.icon = t:CreateTexture(nil, "BACKGROUND")
+    t.icon:SetPoint("TOPLEFT", 2, -2)
+    t.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    t.bar = CreateFrame("StatusBar", nil, t)
+    t.bar:SetAllPoints(t.icon)
+    t.bar:SetOrientation("VERTICAL")
+    t.bar:SetStatusBarTexture(WHITE)
+    t.bar:SetMinMaxValues(0, 100)
+    t.bar:SetValue(0)
+    t.pct = t.bar:CreateFontString(nil, "OVERLAY")
+    t.pct:SetFont(FONT, 12, "OUTLINE")
+    t.pct:SetPoint("CENTER", t.icon, "CENTER", 0, 0)
+    t.name = t:CreateFontString(nil, "OVERLAY")
+    t.name:SetFont(FONT, 10, "OUTLINE")
+    t.name:SetPoint("TOP", t, "BOTTOM", 0, -2)
+    t.name:SetWordWrap(false)
+    return t
+end
+
 local slots = {}
 
 local function GetSlot(i)
@@ -137,10 +176,19 @@ local function GetSlot(i)
     s.normalGroup:SetAllPoints()
     s.lowGroup = CreateFrame("Frame", nil, s) -- pulsing happens on this frame
     s.lowGroup:SetAllPoints()
+    s.lowGroup:SetFrameLevel(s.normalGroup:GetFrameLevel() + 5)
     s.normal = MakeLine(s.normalGroup, 14, 1, 1, 1)
     s.low = MakeLine(s.lowGroup, 26, 1, 0.13, 0.13)
+    s.tileN = MakeTile(s.normalGroup, false)
+    s.tileL = MakeTile(s.lowGroup, true)
     slots[i] = s
     return s
+end
+
+local function ShowStyle(s, tiles)
+    s.normal.name:SetShown(not tiles); s.normal.pct:SetShown(not tiles)
+    s.low.name:SetShown(not tiles);    s.low.pct:SetShown(not tiles)
+    s.tileN:SetShown(tiles);           s.tileL:SetShown(tiles)
 end
 
 local function ApplyPosition()
@@ -155,13 +203,49 @@ local function ApplyLock()
     unlockLabel:SetShown(not db.locked)
 end
 
-local function ClassHex(class)
+local function ClassColor(class)
     local colors = CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS
-    local c = class and colors and colors[class]
-    if c then
-        return string.format("ff%02x%02x%02x", c.r * 255, c.g * 255, c.b * 255)
+    return (class and colors and colors[class]) or { r = 1, g = 1, b = 1 }
+end
+
+local function ClassHex(class)
+    local c = ClassColor(class)
+    return string.format("ff%02x%02x%02x", c.r * 255, c.g * 255, c.b * 255)
+end
+
+local CLASS_SHEET = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+
+local function SetClassIcon(tex, class)
+    local atlas = class and ("classicon-" .. class:lower())
+    if atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
+        tex:SetAtlas(atlas)
+    elseif class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class] then
+        tex:SetTexture(CLASS_SHEET)
+        tex:SetTexCoord(unpack(CLASS_ICON_TCOORDS[class]))
+    else
+        tex:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     end
-    return "ffffffff"
+end
+
+-- Size, colour and place one tile (normal or low) for a healer.
+local function SetupTile(t, slot, h, size, low, width)
+    t:SetSize(size, size)
+    t:ClearAllPoints()
+    t:SetPoint("TOP", slot, "TOP", 0, -2)
+    SetClassIcon(t.icon, h.class)
+    local c = ClassColor(h.class)
+    if low then
+        t.bar:SetStatusBarColor(1, 0.13, 0.13, 0.55)
+        if t.SetBackdropBorderColor then t:SetBackdropBorderColor(1, 0.13, 0.13, 1) end
+    else
+        t.bar:SetStatusBarColor(c.r, c.g, c.b, 0.5)
+        if t.SetBackdropBorderColor then t:SetBackdropBorderColor(c.r, c.g, c.b, 0.9) end
+    end
+    t.pct:SetFont(FONT, math.max(9, math.floor(size * 0.3)), "OUTLINE")
+    t.name:SetFont(FONT, low and 12 or 10, "OUTLINE")
+    t.name:SetWidth(width)
+    t.name:SetText("|c" .. ClassHex(h.class) .. h.name .. "|r")
 end
 
 -- Lay out one line: name then % to its right, centred in the slot.
@@ -232,11 +316,43 @@ local TEST = {
 ------------------------------------------------------------------------
 -- Layout (runs when the roster or settings change)
 ------------------------------------------------------------------------
+local function LayoutTiles()
+    local sizeN = db.tileSize
+    local sizeL = math.floor(db.tileSize * LOW_TILE_SCALE + 0.5)
+    local w = math.max(sizeL, sizeN + 16)  -- room for the name under the tile
+    local height = sizeL + 20
+    local x = 6
+    for i, h in ipairs(healers) do
+        local s = GetSlot(i)
+        ShowStyle(s, true)
+        SetupTile(s.tileN, s, h, sizeN, false, w)
+        SetupTile(s.tileL, s, h, sizeL, true, w)
+        s:SetSize(w, height)
+        s:ClearAllPoints()
+        s:SetPoint("TOPLEFT", holder, "TOPLEFT", x, 0)
+        s:Show()
+        x = x + w + TILE_SPACING
+    end
+    return x - TILE_SPACING + 6, height
+end
+
 local function Layout()
     healers = testMode and TEST or CollectHealers()
+    if db.style == "tiles" then
+        local width, height = LayoutTiles()
+        for i = #healers + 1, #slots do slots[i]:Hide() end
+        if #healers == 0 and db.locked then
+            holder:Hide()
+        else
+            holder:Show()
+            holder:SetSize(math.max(width, 120), math.max(height, 24))
+        end
+        return
+    end
     local x, height = 6, 0
     for i, h in ipairs(healers) do
         local s = GetSlot(i)
+        ShowStyle(s, false)
         local nameText = "|c" .. ClassHex(h.class) .. h.name .. "|r"
         local wN = TextWidth(h.name, db.size)
         local wL = TextWidth(h.name, db.lowSize)
@@ -271,7 +387,67 @@ local function ShowState(s, text)
     s.low.name:SetAlpha(0);    s.low.pct:SetAlpha(0)
 end
 
+-- Tile style ----------------------------------------------------------------
+local barWarned = false
+
+-- pct may be a secret value: it's only ever handed to SetValue / SetText.
+local function SetTileValue(t, pct)
+    local ok = pcall(t.bar.SetValue, t.bar, pct)
+    if not ok then
+        t.bar:SetValue(0)
+        if not barWarned then
+            barWarned = true
+            Print("This game client won't let addons fill bars with other players' mana. Use /hm style text for now.")
+        end
+    end
+end
+
+local function ShowTileState(s, text)
+    for _, t in ipairs({ s.tileN, s.tileL }) do
+        t.bar:SetValue(0)
+        t.icon:SetDesaturated(true)
+        t.pct:SetText("|cffaaaaaa" .. text .. "|r")
+    end
+    s.tileN:SetAlpha(1); s.tileL:SetAlpha(0)
+end
+
+local function UpdateTiles()
+    for i, h in ipairs(healers) do
+        local s = slots[i]
+        if testMode and h.state then
+            ShowTileState(s, h.state)
+        elseif testMode then
+            local low = h.pct < db.threshold
+            for _, t in ipairs({ s.tileN, s.tileL }) do
+                t.icon:SetDesaturated(false)
+                t.bar:SetValue(h.pct)
+                t.pct:SetText(h.pct)
+            end
+            s.tileN:SetAlpha(low and 0 or 1); s.tileL:SetAlpha(low and 1 or 0)
+        elseif Call(UnitIsConnected, h.unit) == false then
+            ShowTileState(s, "OFF")
+        elseif Call(UnitIsDeadOrGhost, h.unit) then
+            ShowTileState(s, "DEAD")
+        elseif UnitPowerPercent and CurveConstants and lowCurve then
+            -- Secret-safe path: the values below are never inspected, only handed to widgets.
+            local pct = UnitPowerPercent(h.unit, MANA, nil, CurveConstants.ScaleTo100)
+            local text = string.format("%d", pct)
+            for _, t in ipairs({ s.tileN, s.tileL }) do
+                t.icon:SetDesaturated(false)
+                SetTileValue(t, pct)
+                t.pct:SetText(text)
+            end
+            s.tileN:SetAlpha(UnitPowerPercent(h.unit, MANA, nil, normalCurve))
+            s.tileL:SetAlpha(UnitPowerPercent(h.unit, MANA, nil, lowCurve))
+        else
+            ShowTileState(s, "--")
+        end
+    end
+end
+
+-- Text style ------------------------------------------------------------------
 local function UpdateValues()
+    if db.style == "tiles" then return UpdateTiles() end
     for i, h in ipairs(healers) do
         local s = slots[i]
         if testMode then
@@ -362,6 +538,8 @@ local HELP = {
     "/hm pulse on|off - pulse low-mana names",
     "/hm test - toggle fake healers for previewing",
     "/hm reset - reset position and settings",
+    "/hm style tiles | text - class icon tiles or plain text (now %s)",
+    "/hm tilesize <n> - tile size in pixels (now %d)",
 }
 
 SLASH_HEALERMANA1 = "/hm"
@@ -388,6 +566,10 @@ SlashCmdList.HEALERMANA = function(input)
         db.lowSize = math.max(8, math.min(60, n)); Print("Low size: " .. db.lowSize)
     elseif cmd == "mode" and (arg == "auto" or arg == "role" or arg == "class") then
         db.mode = arg; Print("Mode: " .. arg)
+    elseif cmd == "style" and (arg == "tiles" or arg == "text") then
+        db.style = arg; Print("Style: " .. arg)
+    elseif cmd == "tilesize" and n then
+        db.tileSize = math.max(24, math.min(80, n)); Print("Tile size: " .. db.tileSize)
     elseif cmd == "self" then
         db.showSelf = arg ~= "off"; Print("Show yourself: " .. (db.showSelf and "on" or "off"))
     elseif cmd == "solo" then
@@ -404,7 +586,9 @@ SlashCmdList.HEALERMANA = function(input)
         for i, line in ipairs(HELP) do
             if i == 3 then line = line:format(db.threshold)
             elseif i == 4 then line = line:format(db.size, db.lowSize)
-            elseif i == 5 then line = line:format(db.mode) end
+            elseif i == 5 then line = line:format(db.mode)
+            elseif i == 10 then line = line:format(db.style)
+            elseif i == 11 then line = line:format(db.tileSize) end
             Print(line)
         end
     end
@@ -523,30 +707,26 @@ local function AddSlider(parent, label, y, minV, maxV, suffix, key)
     return s
 end
 
-local function AddModeButtons(parent, y)
+-- A row of buttons that picks one value for db[key]; the greyed-out button is the current one.
+local function AddChoiceButtons(parent, y, label, key, modes)
     local title = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title:SetPoint("TOPLEFT", 22, y)
-    title:SetText("Who counts as a healer")
+    title:SetText(label)
 
-    local modes = {
-        { key = "auto",  text = "Auto",  tip = "Healer role if anyone has one set, otherwise healing classes." },
-        { key = "role",  text = "Role",  tip = "Only players with the Healer role." },
-        { key = "class", text = "Class", tip = "Every Priest, Druid, Shaman and Paladin." },
-    }
     local desc = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     desc:SetPoint("TOPLEFT", 22, y - 48)
     desc:SetWidth(parent:GetWidth() - 44)
     desc:SetJustifyH("LEFT")
 
     local buttons = {}
-    local w = (parent:GetWidth() - 44 - 12) / 3
+    local w = (parent:GetWidth() - 44 - 6 * (#modes - 1)) / #modes
     for i, m in ipairs(modes) do
         local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
         b:SetSize(w, 24)
         b:SetPoint("TOPLEFT", 22 + (i - 1) * (w + 6), y - 18)
         b:SetText(m.text)
         b:SetScript("OnClick", function()
-            db.mode = m.key
+            db[key] = m.key
             SyncOptions()
             Changed()
         end)
@@ -556,7 +736,7 @@ local function AddModeButtons(parent, y)
     local ctl = {}
     function ctl:Sync()
         for i, m in ipairs(modes) do
-            local selected = db.mode == m.key
+            local selected = db[key] == m.key
             buttons[i]:SetEnabled(not selected) -- greyed-out button = current mode
             if selected then desc:SetText("Current: " .. m.text .. " - " .. m.tip) end
         end
@@ -574,7 +754,7 @@ local function BuildOptions()
         local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", -4, -4)
     end
-    f:SetSize(360, 560)
+    f:SetSize(360, 700)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetMovable(true)
@@ -600,14 +780,26 @@ local function BuildOptions()
         function() return db.pulse end, function(v) db.pulse = v end)
 
     y = y - 126
+    AddHeader(f, "Style", y)
+    AddChoiceButtons(f, y - 22, "How mana is shown", "style", {
+        { key = "tiles", text = "Tiles", tip = "Class icons that drain as mana drops." },
+        { key = "text",  text = "Text",  tip = "Names and mana % as text." },
+    })
+    AddSlider(f, "Tile size", y - 94, 24, 80, "", "tileSize")
+
+    y = y - 144
     AddHeader(f, "Low mana", y)
     AddSlider(f, "Low mana threshold", y - 22, 1, 99, "%", "threshold")
-    AddSlider(f, "Normal text size", y - 66, 8, 40, "", "size")
-    AddSlider(f, "Low mana text size", y - 110, 8, 60, "", "lowSize")
+    AddSlider(f, "Text size (Text style)", y - 66, 8, 40, "", "size")
+    AddSlider(f, "Low mana text size (Text style)", y - 110, 8, 60, "", "lowSize")
 
     y = y - 160
     AddHeader(f, "Who to show", y)
-    AddModeButtons(f, y - 22)
+    AddChoiceButtons(f, y - 22, "Who counts as a healer", "mode", {
+        { key = "auto",  text = "Auto",  tip = "Healer role if anyone has one set, otherwise healing classes." },
+        { key = "role",  text = "Role",  tip = "Only players with the Healer role." },
+        { key = "class", text = "Class", tip = "Every Priest, Druid, Shaman and Paladin." },
+    })
     AddCheck(f, "Include myself", nil, y - 96,
         function() return db.showSelf end, function(v) db.showSelf = v end)
     AddCheck(f, "Show myself when not in a group", nil, y - 124,

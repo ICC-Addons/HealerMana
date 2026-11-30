@@ -2,9 +2,11 @@
 
 **Shows your group's healers' mana at the top of the screen.**
 
-Every healer in your party or raid gets a line with their mana %. When someone drops below the low-mana threshold (25% by default), their line gets big, red and pulses, so you know to slow down without looking at the raid frames.
+Every healer in your party or raid gets a tile with their class icon. The tile's fill drains as their mana drops, with the % in the middle and their name underneath. When someone drops below the low-mana threshold (25% by default), their tile gets bigger, turns red and pulses, so you know to slow down without looking at the raid frames.
 
-Version 1.0.0 · Made for WoW Forever (interface 16001)
+Prefer plain text? `/hm style text` shows each healer's name and mana % instead.
+
+Version 1.1.0 · Made for WoW Forever (interface 16001)
 
 ---
 
@@ -36,9 +38,11 @@ Version 1.0.0 · Made for WoW Forever (interface 16001)
 |---|---|
 | `/hm` | Open the settings window (also in Options > AddOns > HealerMana) |
 | `/hm unlock` · `/hm lock` | Unlock the bar so you can drag it, then lock it again |
+| `/hm style tiles` · `text` | Class icon tiles (default) or plain text |
+| `/hm tilesize 40` | Tile size in pixels. Low-mana tiles are 30% bigger. |
 | `/hm low 30` | Set the low-mana threshold in % |
-| `/hm size 14` | Font size for normal lines |
-| `/hm lowsize 26` | Font size for low-mana lines |
+| `/hm size 14` | Font size for normal lines (text style) |
+| `/hm lowsize 26` | Font size for low-mana lines (text style) |
 | `/hm mode auto` · `role` · `class` | How healers are picked |
 | `/hm self on` · `off` | Include yourself if you're a healer |
 | `/hm solo on` · `off` | Show yourself when you're not in a group |
