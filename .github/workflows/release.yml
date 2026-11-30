@@ -1,0 +1,26 @@
+name: Package and release
+
+# Push a version tag (for example: git tag v1.2.0 && git push origin v1.2.0)
+# to build the addon zip, attach it to a GitHub release, and upload it to
+# CurseForge once the CF_API_KEY secret and X-Curse-Project-ID are set.
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      CF_API_KEY: ${{ secrets.CF_API_KEY }}
+      GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build the zip and publish it
+        uses: BigWigsMods/packager@v2

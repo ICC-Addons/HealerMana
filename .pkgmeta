@@ -1,0 +1,6 @@
+package-as: HealerMana
+
+ignore:
+  - .github
+  - .gitignore
+  - .pkgmeta

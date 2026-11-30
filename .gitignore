@@ -1,0 +1,8 @@
+# Build output from the packager
+.release/
+*.zip
+
+# OS clutter
+Thumbs.db
+desktop.ini
+.DS_Store
