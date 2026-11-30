@@ -6,7 +6,7 @@ Every healer in your party or raid gets a tile with their class icon. The tile's
 
 Prefer plain text? `/hm style text` shows each healer's name and mana % instead.
 
-Version 1.1.0 · Made for WoW Forever (interface 16001)
+Version 1.2.0 · Made for WoW Forever (interface 16001)
 
 ---
 
@@ -36,8 +36,9 @@ Version 1.1.0 · Made for WoW Forever (interface 16001)
 
 | Command | What it does |
 |---|---|
-| `/hm` | Open the settings window (also in Options > AddOns > HealerMana) |
-| `/hm unlock` · `/hm lock` | Unlock the bar so you can drag it, then lock it again |
+| `/hm` | Open the settings window (also in Options > AddOns > HealerMana). While it's open, you can drag the display to move it. If you're not in a group, it shows test healers so you can see what you're placing. |
+| `/hm scale 120` | Overall size of the display, 50–200% |
+| `/hm unlock` · `/hm lock` | Keep the display draggable with the settings closed, then lock it again |
 | `/hm style tiles` · `text` | Class icon tiles (default) or plain text |
 | `/hm tilesize 40` | Tile size in pixels. Low-mana tiles are 30% bigger. |
 | `/hm low 30` | Set the low-mana threshold in % |

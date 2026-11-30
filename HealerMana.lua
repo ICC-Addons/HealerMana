@@ -28,6 +28,7 @@ local PREFIX = "|cff33ff99HealerMana:|r "
 
 local defaults = {
     style     = "tiles", -- tiles | text
+    scale     = 100,     -- overall size in %
     tileSize  = 40,      -- tile size in pixels (the low-mana tile is 30% bigger)
     threshold = 25,
     size      = 14,     -- normal font size
@@ -50,7 +51,9 @@ local WHITE = "Interface\\Buttons\\WHITE8x8"
 local MAX_SLOTS = 40
 
 local db
-local testMode = false
+local testMode = false   -- /hm test or the settings checkbox
+local previewing = false -- showing test healers right now (test mode, or settings open while solo)
+local options            -- the settings window, built the first time it's opened
 local healers = {} -- current list: { unit=, name=, class= }
 
 local function Print(msg)
@@ -98,7 +101,7 @@ holder:SetSize(200, 30)
 holder:SetMovable(true)
 holder:SetClampedToScreen(true)
 holder:RegisterForDrag("LeftButton")
-holder:SetScript("OnDragStart", function(self) if not db.locked then self:StartMoving() end end)
+holder:SetScript("OnDragStart", function(self) if self.unlocked then self:StartMoving() end end)
 holder:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     local p, _, rp, x, y = self:GetPoint()
@@ -197,10 +200,23 @@ local function ApplyPosition()
     holder:SetPoint(p[1], UIParent, p[2], p[3], p[4])
 end
 
+-- The display can be dragged when it's unlocked (/hm unlock) or while the settings window is open.
+local function IsUnlocked()
+    return not db.locked or (options ~= nil and options:IsShown())
+end
+
 local function ApplyLock()
-    holder:EnableMouse(not db.locked)
-    bg:SetShown(not db.locked)
-    unlockLabel:SetShown(not db.locked)
+    local u = IsUnlocked()
+    holder.unlocked = u
+    holder:EnableMouse(u)
+    bg:SetShown(u)
+    unlockLabel:SetShown(u)
+    unlockLabel:SetText(db.locked and "HealerMana - drag to move"
+        or "HealerMana - drag to move, /hm lock when done")
+end
+
+local function ApplyScale()
+    holder:SetScale((db.scale or 100) / 100)
 end
 
 local function ClassColor(class)
@@ -337,11 +353,13 @@ local function LayoutTiles()
 end
 
 local function Layout()
-    healers = testMode and TEST or CollectHealers()
+    local real = CollectHealers()
+    previewing = testMode or (#real == 0 and options ~= nil and options:IsShown())
+    healers = previewing and TEST or real
     if db.style == "tiles" then
         local width, height = LayoutTiles()
         for i = #healers + 1, #slots do slots[i]:Hide() end
-        if #healers == 0 and db.locked then
+        if #healers == 0 and not IsUnlocked() then
             holder:Hide()
         else
             holder:Show()
@@ -370,7 +388,7 @@ local function Layout()
     end
     for i = #healers + 1, #slots do slots[i]:Hide() end
 
-    if #healers == 0 and db.locked then
+    if #healers == 0 and not IsUnlocked() then
         holder:Hide()
     else
         holder:Show()
@@ -414,9 +432,9 @@ end
 local function UpdateTiles()
     for i, h in ipairs(healers) do
         local s = slots[i]
-        if testMode and h.state then
+        if previewing and h.state then
             ShowTileState(s, h.state)
-        elseif testMode then
+        elseif previewing then
             local low = h.pct < db.threshold
             for _, t in ipairs({ s.tileN, s.tileL }) do
                 t.icon:SetDesaturated(false)
@@ -450,7 +468,7 @@ local function UpdateValues()
     if db.style == "tiles" then return UpdateTiles() end
     for i, h in ipairs(healers) do
         local s = slots[i]
-        if testMode then
+        if previewing then
             if h.state then
                 ShowState(s, h.state)
             else
@@ -498,6 +516,8 @@ end)
 
 local function Refresh()
     if not db then return end
+    ApplyScale()
+    ApplyLock()
     BuildCurves()
     Layout()
     UpdateValues()
@@ -530,7 +550,7 @@ end)
 ------------------------------------------------------------------------
 local HELP = {
     "/hm - open the settings window (/hm help for commands)",
-    "/hm unlock | lock - move the display",
+    "/hm unlock | lock - move the display (it can also be dragged while settings are open)",
     "/hm low <percent> - low-mana threshold (now %d%%)",
     "/hm size <n> | lowsize <n> - normal / low font size (now %d / %d)",
     "/hm mode auto | role | class - how healers are picked (now %s)",
@@ -540,6 +560,7 @@ local HELP = {
     "/hm reset - reset position and settings",
     "/hm style tiles | text - class icon tiles or plain text (now %s)",
     "/hm tilesize <n> - tile size in pixels (now %d)",
+    "/hm scale <percent> - overall size, 50-200 (now %d%%)",
 }
 
 SLASH_HEALERMANA1 = "/hm"
@@ -570,6 +591,8 @@ SlashCmdList.HEALERMANA = function(input)
         db.style = arg; Print("Style: " .. arg)
     elseif cmd == "tilesize" and n then
         db.tileSize = math.max(24, math.min(80, n)); Print("Tile size: " .. db.tileSize)
+    elseif cmd == "scale" and n then
+        db.scale = math.max(50, math.min(200, n)); Print("Overall size: " .. db.scale .. "%")
     elseif cmd == "self" then
         db.showSelf = arg ~= "off"; Print("Show yourself: " .. (db.showSelf and "on" or "off"))
     elseif cmd == "solo" then
@@ -588,7 +611,8 @@ SlashCmdList.HEALERMANA = function(input)
             elseif i == 4 then line = line:format(db.size, db.lowSize)
             elseif i == 5 then line = line:format(db.mode)
             elseif i == 10 then line = line:format(db.style)
-            elseif i == 11 then line = line:format(db.tileSize) end
+            elseif i == 11 then line = line:format(db.tileSize)
+            elseif i == 12 then line = line:format(db.scale) end
             Print(line)
         end
     end
@@ -600,7 +624,6 @@ end
 -- Plain frames and stock button/checkbox templates only; no dropdown menus,
 -- which taint shared UI state on this client.
 ------------------------------------------------------------------------
-local options
 local syncing = false -- true while controls are being set from db
 local controls = {}
 
@@ -754,7 +777,7 @@ local function BuildOptions()
         local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", -4, -4)
     end
-    f:SetSize(360, 700)
+    f:SetSize(360, 712)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetMovable(true)
@@ -772,14 +795,16 @@ local function BuildOptions()
 
     local y = -36
     AddHeader(f, "Display", y)
-    AddCheck(f, "Lock position", "Untick to drag the mana bar around", y - 20,
-        function() return db.locked end, function(v) db.locked = v end)
-    AddCheck(f, "Preview with test healers", "Four made-up healers, one on low mana", y - 54,
+    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("TOPRIGHT", -22, y - 2)
+    hint:SetText("Drag the display to move it while this is open")
+    AddSlider(f, "Overall size", y - 22, 50, 200, "%", "scale")
+    AddCheck(f, "Preview with test healers", "Four made-up healers, one on low mana", y - 66,
         function() return testMode end, function(v) testMode = v end)
-    AddCheck(f, "Pulse low mana", nil, y - 88,
+    AddCheck(f, "Pulse low mana", nil, y - 100,
         function() return db.pulse end, function(v) db.pulse = v end)
 
-    y = y - 126
+    y = y - 138
     AddHeader(f, "Style", y)
     AddChoiceButtons(f, y - 22, "How mana is shown", "style", {
         { key = "tiles", text = "Tiles", tip = "Class icons that drain as mana drops." },
@@ -806,22 +831,34 @@ local function BuildOptions()
         function() return db.showSolo end, function(v) db.showSolo = v end)
 
     local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    reset:SetSize(140, 24)
+    reset:SetSize(96, 24)
     reset:SetPoint("BOTTOMLEFT", 18, 14)
-    reset:SetText("Reset to defaults")
+    reset:SetText("Reset all")
     reset:SetScript("OnClick", function()
         ResetAll()
         SyncOptions()
         Refresh()
     end)
 
+    local resetPos = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    resetPos:SetSize(116, 24)
+    resetPos:SetPoint("LEFT", reset, "RIGHT", 6, 0)
+    resetPos:SetText("Reset position")
+    resetPos:SetScript("OnClick", function()
+        db.point = CopyTable(defaults.point)
+        ApplyPosition()
+    end)
+
     local done = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    done:SetSize(100, 24)
+    done:SetSize(80, 24)
     done:SetPoint("BOTTOMRIGHT", -18, 14)
     done:SetText("Done")
     done:SetScript("OnClick", function() f:Hide() end)
 
-    f:SetScript("OnShow", SyncOptions)
+    -- While the window is open the display can be dragged, and shows test
+    -- healers if you're not in a group, so you can see what you're placing.
+    f:SetScript("OnShow", function() SyncOptions(); Refresh() end)
+    f:SetScript("OnHide", function() Refresh() end)
     return f
 end
 
