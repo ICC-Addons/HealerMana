@@ -4,9 +4,11 @@
 
 Every healer in your party or raid gets a tile with their class icon. The tile's fill drains as their mana drops, with the % in the middle and their name underneath. When someone drops below the low-mana threshold (25% by default), their tile gets bigger, turns red and pulses, so you know to slow down without looking at the raid frames.
 
+A healer who sits down to drink gets a cup icon on their tile, so you know they're getting mana back.
+
 Prefer plain text? `/hm style text` shows each healer's name and mana % instead.
 
-Version 1.3.0 · Made for WoW Forever (interface 16001)
+Version 1.4.0 · Made for WoW Forever (interface 16001)
 
 ---
 
@@ -48,6 +50,7 @@ Version 1.3.0 · Made for WoW Forever (interface 16001)
 | `/hm self on` · `off` | Include yourself if you're a healer |
 | `/hm solo on` · `off` | Show yourself when you're not in a group |
 | `/hm pulse on` · `off` | Pulse low-mana names |
+| `/hm drink on` · `off` | Show a cup on healers who are drinking (on by default) |
 | `/hm test` | Show fake healers so you can preview the layout |
 | `/hm reset` | Reset the position and all settings |
 

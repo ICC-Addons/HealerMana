@@ -40,6 +40,7 @@ local defaults = {
     locked    = true,
     point     = { "TOP", "TOP", 0, -20 },
     pulse     = true,
+    drinking  = true,   -- show a cup on healers who are drinking
 }
 
 local HEALER_CLASSES = { PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
@@ -50,6 +51,9 @@ local TILE_SPACING = 8  -- between healers in tile style
 local LOW_TILE_SCALE = 1.3
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 local MAX_SLOTS = 40
+local DRINK_ICON = "Interface\\Icons\\INV_Drink_07"
+-- Buff names that mean "sitting down to drink"
+local DRINK_BUFFS = { ["Drink"] = true, ["Food & Drink"] = true, ["Refreshment"] = true }
 
 local db
 local testMode = false   -- /hm test or the settings checkbox
@@ -139,6 +143,11 @@ local function MakeLine(parent, size, r, g, b)
     line.pct:SetFont(FONT, size, "OUTLINE")
     line.pct:SetShadowOffset(1, -1)
     line.pct:SetTextColor(r, g, b)
+    line.drink = parent:CreateTexture(nil, "OVERLAY")
+    line.drink:SetTexture(DRINK_ICON)
+    line.drink:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    line.drink:SetPoint("RIGHT", line.name, "LEFT", -3, 0)
+    line.drink:Hide()
     return line
 end
 
@@ -167,6 +176,11 @@ local function MakeTile(parent, low)
     t.name:SetFont(FONT, 10, "OUTLINE")
     t.name:SetPoint("TOP", t, "BOTTOM", 0, -2)
     t.name:SetWordWrap(false)
+    t.drink = t.bar:CreateTexture(nil, "OVERLAY", nil, 2)
+    t.drink:SetTexture(DRINK_ICON)
+    t.drink:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    t.drink:SetPoint("TOPRIGHT", t, "TOPRIGHT", 4, 4)
+    t.drink:Hide()
     return t
 end
 
@@ -260,6 +274,8 @@ local function SetupTile(t, slot, h, size, low, width)
         if t.SetBackdropBorderColor then t:SetBackdropBorderColor(c.r, c.g, c.b, 0.9) end
     end
     t.pct:SetFont(FONT, math.max(9, math.floor(size * 0.3)), "OUTLINE")
+    local cup = math.max(12, math.floor(size * 0.42))
+    t.drink:SetSize(cup, cup)
     t.name:SetFont(FONT, low and 12 or 10, "OUTLINE")
     t.name:SetWidth(width)
     t.name:SetText("|c" .. ClassHex(h.class) .. h.name .. "|r")
@@ -269,6 +285,7 @@ end
 local function PlaceLine(line, slot, size, nameText, nameW, pctW)
     line.name:SetFont(FONT, size, "OUTLINE")
     line.pct:SetFont(FONT, size, "OUTLINE")
+    line.drink:SetSize(size, size)
     line.name:SetText(nameText)
     local total = nameW + 4 + pctW
     line.name:ClearAllPoints()
@@ -323,9 +340,41 @@ local function CollectHealers()
     return list
 end
 
+-- True if the unit has a drinking buff. Aura names can be secret values in
+-- combat; those are skipped (nobody drinks in combat anyway).
+local function IsDrinking(unit)
+    local getAura = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+    local ok, result = pcall(function()
+        for i = 1, 40 do
+            local name
+            if getAura then
+                local aura = getAura(unit, i, "HELPFUL")
+                if not aura then return false end
+                name = Plain(aura.name)
+            elseif UnitBuff then
+                local n = UnitBuff(unit, i)
+                if not n then return false end
+                name = Plain(n)
+            else
+                return false
+            end
+            if name and DRINK_BUFFS[name] then return true end
+        end
+        return false
+    end)
+    return ok and result or false
+end
+
+local function ShowDrinking(s, on)
+    on = on and db.drinking and true or false
+    local tiles = db.style == "tiles"
+    s.tileN.drink:SetShown(on and tiles); s.tileL.drink:SetShown(on and tiles)
+    s.normal.drink:SetShown(on and not tiles); s.low.drink:SetShown(on and not tiles)
+end
+
 local TEST = {
     { name = "Holypriest", class = "PRIEST",  pct = 92 },
-    { name = "Treehugger", class = "DRUID",   pct = 48 },
+    { name = "Treehugger", class = "DRUID",   pct = 48, drinking = true },
     { name = "Totemguy",   class = "SHAMAN",  pct = 18 },
     { name = "Bubbles",    class = "PALADIN", state = "DEAD" },
 }
@@ -465,7 +514,19 @@ local function UpdateTiles()
 end
 
 -- Text style ------------------------------------------------------------------
+local function UpdateDrinking()
+    for i, h in ipairs(healers) do
+        local s = slots[i]
+        if previewing then
+            ShowDrinking(s, h.drinking)
+        else
+            ShowDrinking(s, db.drinking and h.unit and not Call(UnitIsDeadOrGhost, h.unit) and IsDrinking(h.unit))
+        end
+    end
+end
+
 local function UpdateValues()
+    UpdateDrinking()
     if db.style == "tiles" then return UpdateTiles() end
     for i, h in ipairs(healers) do
         local s = slots[i]
@@ -557,6 +618,7 @@ local HELP = {
     "/hm mode auto | role | class - how healers are picked (now %s)",
     "/hm self on|off - include yourself; /hm solo on|off - show yourself when not grouped",
     "/hm pulse on|off - pulse low-mana names",
+    "/hm drink on|off - show a cup on healers who are drinking",
     "/hm test - toggle fake healers for previewing",
     "/hm reset - reset position and settings",
     "/hm style tiles | text - class icon tiles or plain text (now %s)",
@@ -598,6 +660,8 @@ SlashCmdList.HEALERMANA = function(input)
         db.showSelf = arg ~= "off"; Print("Show yourself: " .. (db.showSelf and "on" or "off"))
     elseif cmd == "solo" then
         db.showSolo = arg ~= "off"; Print("Show when solo: " .. (db.showSolo and "on" or "off"))
+    elseif cmd == "drink" or cmd == "drinking" then
+        db.drinking = arg ~= "off"; Print("Drinking cup: " .. (db.drinking and "on" or "off"))
     elseif cmd == "pulse" then
         db.pulse = arg ~= "off"; Print("Pulse: " .. (db.pulse and "on" or "off"))
     elseif cmd == "test" then
@@ -611,9 +675,9 @@ SlashCmdList.HEALERMANA = function(input)
             if i == 3 then line = line:format(db.threshold)
             elseif i == 4 then line = line:format(db.size, db.lowSize)
             elseif i == 5 then line = line:format(db.mode)
-            elseif i == 10 then line = line:format(db.style)
-            elseif i == 11 then line = line:format(db.tileSize)
-            elseif i == 12 then line = line:format(db.scale) end
+            elseif i == 11 then line = line:format(db.style)
+            elseif i == 12 then line = line:format(db.tileSize)
+            elseif i == 13 then line = line:format(db.scale) end
             Print(line)
         end
     end
@@ -730,7 +794,7 @@ local function AddChoiceButtons(parent, y, label, key, modes)
 end
 
 local function BuildOptions()
-    local f = T.MakeWindow("HealerManaOptions", 360, 740, "HealerMana", "Interface\\Icons\\INV_Potion_76")
+    local f = T.MakeWindow("HealerManaOptions", 360, 766, "HealerMana", "Interface\\Icons\\INV_Potion_76")
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     T.MakeMovable(f)
@@ -744,8 +808,10 @@ local function BuildOptions()
         function() return testMode end, function(v) testMode = v end)
     AddCheck(f, "Pulse low mana", nil, y - 112,
         function() return db.pulse end, function(v) db.pulse = v end)
+    AddCheck(f, "Show a cup when a healer is drinking", nil, y - 138,
+        function() return db.drinking end, function(v) db.drinking = v end)
 
-    y = y - 144
+    y = y - 170
     AddHeader(f, "Style", y)
     AddChoiceButtons(f, y - 24, "How mana is shown", "style", {
         { key = "tiles", text = "Tiles", tip = "Class icons that drain as mana drops." },
