@@ -24,6 +24,7 @@
 --   "class" - every Priest, Druid, Shaman and Paladin.
 
 local ADDON = "HealerMana"
+local T = select(2, ...).Theme -- shared ICC-Addons theme (Theme.lua)
 local PREFIX = "|cff33ff99HealerMana:|r "
 
 local defaults = {
@@ -647,212 +648,152 @@ local function SyncOptions()
     syncing = false
 end
 
+-- Settings window controls, built with the shared ICC-Addons theme (Theme.lua)
+local PAD = 18
+local CONTENT_W = 360 - 2 * PAD
+
 local function AddHeader(parent, text, y)
-    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    fs:SetPoint("TOPLEFT", 18, y)
+    local fs = T.FS(parent, 13, T.C.accent)
+    fs:SetPoint("TOPLEFT", PAD, y)
     fs:SetText(text)
+    local line = T.Fill(parent, "ARTWORK", T.C.border)
+    line:SetHeight(1)
+    line:SetPoint("LEFT", fs, "RIGHT", 8, 0)
+    line:SetPoint("RIGHT", parent, "RIGHT", -PAD, 0)
     return fs
 end
 
 local function AddCheck(parent, label, tip, y, get, set)
-    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    cb:SetSize(26, 26)
-    cb:SetPoint("TOPLEFT", 16, y)
-    local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    fs:SetPoint("LEFT", cb, "RIGHT", 4, tip and 6 or 1)
-    fs:SetText(label)
+    local cb = T.MakeCheck(parent, label)
+    cb:SetPoint("TOPLEFT", PAD, y)
     if tip then
-        local t = cb:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        t:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -2)
+        local t = T.FS(parent, 11, T.C.dim)
+        t:SetPoint("TOPLEFT", cb.label, "BOTTOMLEFT", 0, -3)
         t:SetText(tip)
     end
-    cb:SetScript("OnClick", function(self)
-        set(self:GetChecked() and true or false)
+    cb.onClick = function(_, checked)
+        set(checked)
         Changed()
-    end)
+    end
     function cb:Sync() self:SetChecked(get()) end
     controls[#controls + 1] = cb
     return cb
 end
 
 local function AddSlider(parent, label, y, minV, maxV, suffix, key)
-    local title = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOPLEFT", 22, y)
-    title:SetText(label)
-
-    local valueText = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    valueText:SetPoint("TOPRIGHT", -26, y)
-
-    local width = parent:GetWidth() - 52
-    local s = CreateFrame("Slider", nil, parent)
-    s:SetOrientation("HORIZONTAL")
-    s:SetSize(width, 16)
-    s:SetPoint("TOPLEFT", 22, y - 18)
-    s:SetMinMaxValues(minV, maxV)
-    s:SetValueStep(1)
-    s:SetObeyStepOnDrag(true)
-    s:EnableMouseWheel(true)
-
-    local track = s:CreateTexture(nil, "BACKGROUND")
-    track:SetColorTexture(0.15, 0.15, 0.15, 0.9)
-    track:SetPoint("LEFT")
-    track:SetPoint("RIGHT")
-    track:SetHeight(6)
-    local fill = s:CreateTexture(nil, "BORDER")
-    fill:SetColorTexture(0.2, 0.6, 1, 0.8)
-    fill:SetPoint("LEFT", track, "LEFT")
-    fill:SetHeight(6)
-    local thumb = s:CreateTexture(nil, "OVERLAY")
-    thumb:SetColorTexture(1, 0.82, 0, 1)
-    thumb:SetSize(10, 16)
-    s:SetThumbTexture(thumb)
-
-    local function ShowValue(v)
-        valueText:SetText(v .. suffix)
-        fill:SetWidth(math.max(1, width * (v - minV) / (maxV - minV)))
-    end
-
-    s:SetScript("OnValueChanged", function(_, v)
-        v = math.floor(v + 0.5)
-        ShowValue(v)
+    local s = T.MakeSlider(parent, label, CONTENT_W, minV, maxV, suffix, function(v)
         if syncing or db[key] == v then return end
         db[key] = v
         Changed()
     end)
-    s:SetScript("OnMouseWheel", function(self, delta)
-        self:SetValue(self:GetValue() + delta)
-    end)
-    function s:Sync()
-        self:SetValue(db[key])
-        ShowValue(db[key])
-    end
+    s:SetPoint("TOPLEFT", PAD, y)
+    function s:Sync() self:SetValue(db[key]) end
     controls[#controls + 1] = s
     return s
 end
 
--- A row of buttons that picks one value for db[key]; the greyed-out button is the current one.
+-- A row of chips that picks one value for db[key]; the gold chip is the current one.
 local function AddChoiceButtons(parent, y, label, key, modes)
-    local title = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOPLEFT", 22, y)
+    local title = T.FS(parent, 12)
+    title:SetPoint("TOPLEFT", PAD, y)
     title:SetText(label)
 
-    local desc = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    desc:SetPoint("TOPLEFT", 22, y - 48)
-    desc:SetWidth(parent:GetWidth() - 44)
+    local desc = T.FS(parent, 11, T.C.dim)
+    desc:SetPoint("TOPLEFT", PAD, y - 46)
+    desc:SetWidth(CONTENT_W)
     desc:SetJustifyH("LEFT")
 
-    local buttons = {}
-    local w = (parent:GetWidth() - 44 - 6 * (#modes - 1)) / #modes
+    local chips = {}
+    local w = (CONTENT_W - 6 * (#modes - 1)) / #modes
     for i, m in ipairs(modes) do
-        local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-        b:SetSize(w, 24)
-        b:SetPoint("TOPLEFT", 22 + (i - 1) * (w + 6), y - 18)
-        b:SetText(m.text)
+        local b = T.MakeChip(parent)
+        b.label:SetText(m.text)
+        b:SetWidth(w)
+        b:SetPoint("TOPLEFT", PAD + (i - 1) * (w + 6), y - 18)
         b:SetScript("OnClick", function()
             db[key] = m.key
             SyncOptions()
             Changed()
         end)
-        buttons[i] = b
+        chips[i] = b
     end
 
     local ctl = {}
     function ctl:Sync()
         for i, m in ipairs(modes) do
             local selected = db[key] == m.key
-            buttons[i]:SetEnabled(not selected) -- greyed-out button = current mode
-            if selected then desc:SetText("Current: " .. m.text .. " - " .. m.tip) end
+            chips[i]:SetSelected(selected)
+            if selected then desc:SetText(m.tip) end
         end
     end
     controls[#controls + 1] = ctl
 end
 
 local function BuildOptions()
-    local ok, f = pcall(CreateFrame, "Frame", "HealerManaOptions", UIParent, "BasicFrameTemplateWithInset")
-    if not ok then
-        f = CreateFrame("Frame", "HealerManaOptions", UIParent, "BackdropTemplate")
-        f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-            tile = true, tileSize = 32, edgeSize = 32, insets = { left = 8, right = 8, top = 8, bottom = 8 } })
-        local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-        close:SetPoint("TOPRIGHT", -4, -4)
-    end
-    f:SetSize(360, 712)
+    local f = T.MakeWindow("HealerManaOptions", 360, 740, "HealerMana", "Interface\\Icons\\INV_Potion_76")
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:SetClampedToScreen(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    T.MakeMovable(f)
+    f.sub:SetText("Drag the display to move it while this is open")
     f:Hide()
-    tinsert(UISpecialFrames, "HealerManaOptions") -- Escape closes it
 
-    local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOP", 0, -6)
-    title:SetText("HealerMana Settings")
-
-    local y = -36
+    local y = -80
     AddHeader(f, "Display", y)
-    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("TOPRIGHT", -22, y - 2)
-    hint:SetText("Drag the display to move it while this is open")
-    AddSlider(f, "Overall size", y - 22, 50, 200, "%", "scale")
-    AddCheck(f, "Preview with test healers", "Four made-up healers, one on low mana", y - 66,
+    AddSlider(f, "Overall size", y - 24, 50, 200, "%", "scale")
+    AddCheck(f, "Preview with test healers", "Four made-up healers, one on low mana", y - 74,
         function() return testMode end, function(v) testMode = v end)
-    AddCheck(f, "Pulse low mana", nil, y - 100,
+    AddCheck(f, "Pulse low mana", nil, y - 112,
         function() return db.pulse end, function(v) db.pulse = v end)
 
-    y = y - 138
+    y = y - 144
     AddHeader(f, "Style", y)
-    AddChoiceButtons(f, y - 22, "How mana is shown", "style", {
+    AddChoiceButtons(f, y - 24, "How mana is shown", "style", {
         { key = "tiles", text = "Tiles", tip = "Class icons that drain as mana drops." },
         { key = "text",  text = "Text",  tip = "Names and mana % as text." },
     })
-    AddSlider(f, "Tile size", y - 94, 24, 80, "", "tileSize")
+    AddSlider(f, "Tile size", y - 92, 24, 80, "", "tileSize")
 
-    y = y - 144
+    y = y - 142
     AddHeader(f, "Low mana", y)
-    AddSlider(f, "Low mana threshold", y - 22, 1, 99, "%", "threshold")
-    AddSlider(f, "Text size (Text style)", y - 66, 8, 40, "", "size")
-    AddSlider(f, "Low mana text size (Text style)", y - 110, 8, 60, "", "lowSize")
+    AddSlider(f, "Low mana threshold", y - 24, 1, 99, "%", "threshold")
+    AddSlider(f, "Text size (Text style)", y - 70, 8, 40, "", "size")
+    AddSlider(f, "Low mana text size (Text style)", y - 116, 8, 60, "", "lowSize")
 
-    y = y - 160
+    y = y - 166
     AddHeader(f, "Who to show", y)
-    AddChoiceButtons(f, y - 22, "Who counts as a healer", "mode", {
+    AddChoiceButtons(f, y - 24, "Who counts as a healer", "mode", {
         { key = "auto",  text = "Auto",  tip = "Healer role if anyone has one set, otherwise healing classes." },
         { key = "role",  text = "Role",  tip = "Only players with the Healer role." },
         { key = "class", text = "Class", tip = "Every Priest, Druid, Shaman and Paladin." },
     })
-    AddCheck(f, "Include myself", nil, y - 96,
+    AddCheck(f, "Include myself", nil, y - 94,
         function() return db.showSelf end, function(v) db.showSelf = v end)
-    AddCheck(f, "Show myself when not in a group", nil, y - 124,
+    AddCheck(f, "Show myself when not in a group", nil, y - 120,
         function() return db.showSolo end, function(v) db.showSolo = v end)
 
-    local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    reset:SetSize(96, 24)
-    reset:SetPoint("BOTTOMLEFT", 18, 14)
-    reset:SetText("Reset all")
+    T.Divider(f, 50, true)
+    local reset = T.TextButton(f, "Reset all")
+    reset:SetSize(90, 24)
+    reset:SetPoint("BOTTOMLEFT", PAD, 14)
     reset:SetScript("OnClick", function()
         ResetAll()
         SyncOptions()
         Refresh()
     end)
 
-    local resetPos = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    local resetPos = T.TextButton(f, "Reset position")
     resetPos:SetSize(116, 24)
     resetPos:SetPoint("LEFT", reset, "RIGHT", 6, 0)
-    resetPos:SetText("Reset position")
     resetPos:SetScript("OnClick", function()
         db.point = CopyTable(defaults.point)
         ApplyPosition()
     end)
 
-    local done = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    local done = T.TextButton(f, "Done")
     done:SetSize(80, 24)
-    done:SetPoint("BOTTOMRIGHT", -18, 14)
-    done:SetText("Done")
+    done:SetPoint("BOTTOMRIGHT", -PAD, 14)
+    done.label:SetTextColor(T.C.accent[1], T.C.accent[2], T.C.accent[3])
+    done:SetBackdropBorderColor(T.C.accent[1], T.C.accent[2], T.C.accent[3], 0.6)
     done:SetScript("OnClick", function() f:Hide() end)
 
     -- While the window is open the display can be dragged, and shows test
@@ -879,13 +820,12 @@ hooksecurefunc(SlashCmdList, "HEALERMANA", function() SyncOptions() end)
 -- Entry in the game's Options > AddOns list that opens the window.
 if type(Settings) == "table" and type(Settings.RegisterCanvasLayoutCategory) == "function" then
     local panel = CreateFrame("Frame")
-    local text = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local text = T.FS(panel, 13)
     text:SetPoint("TOPLEFT", 16, -16)
     text:SetText("HealerMana settings open in their own window (or type /hm).")
-    local open = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    local open = T.TextButton(panel, "Open HealerMana settings", 12)
     open:SetSize(220, 26)
     open:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -12)
-    open:SetText("Open HealerMana settings")
     open:SetScript("OnClick", function()
         if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
         OpenOptions()

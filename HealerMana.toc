@@ -1,8 +1,9 @@
 ## Interface: 16001
 ## Title: HealerMana
-## Version: 1.2.0
+## Version: 1.3.0
 ## Notes: Shows your group's healers' mana % at the top of the screen. Low mana gets big. /hm for options.
 ## Author: Forever port
 ## SavedVariables: HealerManaDB
 
+Theme.lua
 HealerMana.lua

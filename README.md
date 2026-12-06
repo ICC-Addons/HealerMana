@@ -6,7 +6,7 @@ Every healer in your party or raid gets a tile with their class icon. The tile's
 
 Prefer plain text? `/hm style text` shows each healer's name and mana % instead.
 
-Version 1.2.0 · Made for WoW Forever (interface 16001)
+Version 1.3.0 · Made for WoW Forever (interface 16001)
 
 ---
 
