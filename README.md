@@ -8,7 +8,7 @@ A healer who sits down to drink gets a cup icon on their tile, so you know they'
 
 Prefer plain text? `/hm style text` shows each healer's name and mana % instead.
 
-Version 1.4.0 · Made for WoW Forever (interface 16001)
+Version 1.5.0 · Made for WoW Forever (interface 16001)
 
 ---
 

@@ -6,10 +6,10 @@
 --     local _, ns = ...
 --     local T = ns.Theme
 ---------------------------------------------------------------------------
-local _, ns = ...
+local ADDON_NAME, ns = ...
 local T = {}
 ns.Theme = T
-T.VERSION = 1
+T.VERSION = 2
 
 local max, min = math.max, math.min
 
@@ -330,4 +330,126 @@ function T.Tip(frame, title, text)
         GameTooltip:Show()
     end)
     frame:HookScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+---------------------------------------------------------------------------
+-- Minimap buttons. Each ICC-Addons addon gets its own button with its own
+-- icon. Register at the end of your main file:
+--     T.AddLauncher({ name = "My Addon", icon = "Interface\\Icons\\...",
+--                     desc = "What it does", onClick = function() ... end })
+-- Drag to move it round the minimap, right-click to hide it, /icc to show
+-- hidden ones. Places are saved in ICCAddonsDB (add it to the .toc's
+-- SavedVariables).
+---------------------------------------------------------------------------
+local LA = _G.ICCAddonsLauncher
+if not LA then
+    LA = { entries = {}, buttons = {} }
+    _G.ICCAddonsLauncher = LA
+end
+
+local function LauncherSettings(name)
+    ICCAddonsDB = ICCAddonsDB or {}
+    ICCAddonsDB.buttons = ICCAddonsDB.buttons or {}
+    local s = ICCAddonsDB.buttons[name]
+    if not s then
+        -- New buttons start spread out round the lower-left of the minimap
+        local n = 0
+        for _ in pairs(ICCAddonsDB.buttons) do n = n + 1 end
+        s = { angle = 200 + n * 24 }
+        ICCAddonsDB.buttons[name] = s
+    end
+    return s
+end
+
+local function PlaceLauncher(b)
+    local a = math.rad(LauncherSettings(b.entry.name).angle)
+    local r = Minimap:GetWidth() / 2 + 6
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+end
+
+local function BuildLauncher(e)
+    local key = e.name:gsub("[^%w]", "")
+    local b = CreateFrame("Button", "ICCAddons" .. key .. "MinimapButton", Minimap)
+    b.entry = e
+    b:SetSize(31, 31)
+    b:SetFrameStrata("MEDIUM")
+    b:SetFrameLevel(8)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetSize(20, 20)
+    bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    bg:SetPoint("TOPLEFT", 7, -5)
+    local icon = b:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(18, 18)
+    icon:SetPoint("TOPLEFT", 7, -6)
+    icon:SetTexture(e.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+    local ring = b:CreateTexture(nil, "OVERLAY")
+    ring:SetSize(53, 53)
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    ring:SetPoint("TOPLEFT")
+
+    b:SetScript("OnClick", function(self, mouse)
+        if mouse == "RightButton" then
+            LauncherSettings(e.name).hide = true
+            self:Hide()
+            GameTooltip:Hide()
+            print("|cffffc740" .. e.name .. ":|r minimap button hidden. Type /icc to show it again.")
+        elseif e.onClick then
+            e.onClick()
+        end
+    end)
+    b:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local s = Minimap:GetEffectiveScale()
+            local cx, cy = GetCursorPosition()
+            LauncherSettings(e.name).angle = math.deg(math.atan2(cy / s - my, cx / s - mx))
+            PlaceLauncher(self)
+        end)
+    end)
+    b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine(e.name, C.accent[1], C.accent[2], C.accent[3])
+        if e.desc then GameTooltip:AddLine(e.desc, 1, 1, 1, true) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Click: open", 0.56, 0.72, 0.88)
+        GameTooltip:AddLine("Drag: move   Right-click: hide", 0.56, 0.72, 0.88)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    PlaceLauncher(b)
+    b:SetShown(not LauncherSettings(e.name).hide)
+    LA.buttons[#LA.buttons + 1] = b
+end
+
+function T.AddLauncher(entry)
+    LA.entries[#LA.entries + 1] = entry
+    if LA.ready then BuildLauncher(entry) end
+end
+
+-- The first ICC addon to load builds the buttons at login, and owns /icc
+if not LA.owner then
+    LA.owner = ADDON_NAME
+    local login = CreateFrame("Frame")
+    login:RegisterEvent("PLAYER_LOGIN")
+    login:SetScript("OnEvent", function()
+        LA.ready = true
+        for _, e in ipairs(LA.entries) do BuildLauncher(e) end
+    end)
+
+    SLASH_ICCADDONS1 = "/icc"
+    SlashCmdList.ICCADDONS = function()
+        local shown = {}
+        for _, b in ipairs(LA.buttons) do
+            LauncherSettings(b.entry.name).hide = nil
+            b:Show()
+            shown[#shown + 1] = b.entry.name
+        end
+        print("|cffffc740ICC-Addons:|r minimap buttons shown: " .. table.concat(shown, ", ") .. ".")
+    end
 end

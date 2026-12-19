@@ -899,3 +899,11 @@ if type(Settings) == "table" and type(Settings.RegisterCanvasLayoutCategory) == 
     local ok, category = pcall(Settings.RegisterCanvasLayoutCategory, panel, "HealerMana")
     if ok and category then pcall(Settings.RegisterAddOnCategory, category) end
 end
+
+-- ICC-Addons minimap button (see Theme.lua)
+select(2, ...).Theme.AddLauncher({
+    name = "HealerMana",
+    icon = "Interface\\Icons\\INV_Potion_76",
+    desc = "Your healers' mana at the top of the screen",
+    onClick = function() SlashCmdList.HEALERMANA("") end,
+})
